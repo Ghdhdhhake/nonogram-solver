@@ -502,15 +502,55 @@ function search(
   return search(prop, t2, budget, depth + 1, branchSeeds);
 }
 
+/** Independent check that a full grid satisfies every row and column clue. */
+function verifyGrid(p: Puzzle, grid: Int8Array): boolean {
+  const lineClue = (cells: ArrayLike<number>): number[] => {
+    const out: number[] = [];
+    let run = 0;
+    for (let i = 0; i < cells.length; i++) {
+      if (cells[i] === FILLED) run++;
+      else if (run > 0) {
+        out.push(run);
+        run = 0;
+      }
+    }
+    if (run > 0) out.push(run);
+    return out;
+  };
+  const same = (a: number[], b: number[]): boolean =>
+    a.length === b.length && a.every((v, i) => v === b[i]);
+  for (let y = 0; y < p.height; y++) {
+    if (!same(lineClue(grid.subarray(y * p.width, (y + 1) * p.width)), p.rows[y]!)) return false;
+  }
+  const col = new Int8Array(p.height);
+  for (let x = 0; x < p.width; x++) {
+    for (let y = 0; y < p.height; y++) col[y] = grid[y * p.width + x]!;
+    if (!same(lineClue(col), p.cols[x]!)) return false;
+  }
+  return true;
+}
+
 function solvePuzzle(p: Puzzle): Int8Array {
   const grid = new Int8Array(p.width * p.height);
   const prop = new Propagator(p);
   const budget = workBudget(p);
   const probed = probe(prop, grid, budget);
-  if (probed === 'solved') return grid;
-  if (probed === 'contradiction') return grid;
-  const solved = search(prop, grid, budget, 0, null);
-  return solved ?? grid;
+  let solved: Int8Array | null = null;
+  let fallback: Int8Array;
+  if (probed === 'solved') {
+    solved = grid;
+    fallback = grid;
+  } else if (probed === 'contradiction') {
+    return grid;
+  } else {
+    // Keep the probed grid: if the search ever handed back a grid that fails
+    // the independent check, the probed partial grid is the safe answer.
+    fallback = grid.slice();
+    solved = search(prop, grid, budget, 0, null);
+  }
+  // A grid is only trusted as solved when it independently satisfies every clue.
+  if (solved && verifyGrid(p, solved)) return solved;
+  return fallback;
 }
 
 const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
